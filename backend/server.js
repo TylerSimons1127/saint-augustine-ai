@@ -1,6 +1,6 @@
 // SaintAugustineAI — backend
-// Zero-dependency Node HTTP server. OpenRouter free reasoning is the default;
-// configured Groq/legacy Bedrock remain fallbacks. Credentials stay server-side.
+// Zero-dependency Node HTTP server. Groq GPT-OSS 120B reasoning is the default;
+// free OpenRouter models are fallbacks. Credentials stay server-side.
 // Serves the app's model, chat, reading,
 // saint, health, and category-only feedback endpoints.
 //
@@ -47,32 +47,32 @@ const BEDROCK_CHAT_URL = (process.env.BEDROCK_BASE_URL || `https://bedrock-mantl
 const BEDROCK_TIMEOUT_MS = Math.max(5000, Math.min(Number(process.env.BEDROCK_TIMEOUT_MS) || 20000, 110000));
 const BEDROCK_STREAM_START_TIMEOUT_MS = Math.max(1000, Math.min(Number(process.env.BEDROCK_STREAM_START_TIMEOUT_MS) || 7000, 30000));
 const MODELS_CACHE_MS = Number(process.env.SYSPROMPT_CACHE_MS) || 120000;
-const OPENROUTER_PRIMARY_MODEL = "liquid/lfm-2.5-2.6b:free";
+const OPENROUTER_FALLBACK_MODEL = "google/gemma-4-31b-it:free";
 const configuredProviders = { openrouter: !!KEY, groq: !!GROQ_KEY, bedrock: !!BEDROCK_KEY && !GROQ_KEY };
-const requestedPrimary = process.env.PRIMARY_PROVIDER || "openrouter";
-const PRIMARY_PROVIDER = configuredProviders[requestedPrimary] ? requestedPrimary
-  : ["openrouter", "groq", "bedrock"].find(provider => configuredProviders[provider]) || "unconfigured";
+// The release policy is shared by web, the Expo wrapper, and daily generation.
+// Supersedes the legacy PRIMARY_PROVIDER setting so an older Render value cannot
+// keep the retired Liquid route active after this Groq-first release.
+const PRIMARY_PROVIDER = ["groq", "openrouter", "bedrock"].find(provider => configuredProviders[provider]) || "unconfigured";
 function providerOrder() {
   return [...new Set([PRIMARY_PROVIDER, "openrouter", "groq", "bedrock"])].filter(provider => configuredProviders[provider]);
 }
 // Explicitly enable private reasoning. Excluding the trace does not disable it.
 // https://openrouter.ai/docs/guides/best-practices/reasoning-tokens
 function openrouterPayload(payload, model) {
-  const privateReasoning = model === "thinkingmachines/inkling-small:free"
-    ? { enabled: true, effort: "low", exclude: true }
-    : model === "nvidia/nemotron-3-super-120b-a12b:free"
-      ? { enabled: true, max_tokens: 1024, exclude: true }
-      : { enabled: true, exclude: true };
-  return { ...payload, model,
+  const { reasoning_effort, ...routerPayload } = payload;
+  const privateReasoning = model === "nvidia/nemotron-3.5-super-vl:free"
+    ? { enabled: true, max_tokens: 1024, exclude: true }
+    : { enabled: true, exclude: true };
+  return { ...routerPayload, model,
     max_tokens: Math.max(payload.max_tokens || 0, 4096),
     reasoning: privateReasoning,
     provider: { sort: "throughput", require_parameters: true, max_price: { prompt: 0, completion: 0 } },
   };
 }
 function openrouterModelOption() {
-  return { id: OPENROUTER_PRIMARY_MODEL, name: "Liquid · LFM2.5 2.6B (free reasoning)",
-    desc: "Fast free reasoning. Provider may retain inputs and outputs for training; avoid sensitive information.",
-    context: 65536, featured: true, primary: PRIMARY_PROVIDER === "openrouter", provider: "openrouter", reasoning: true };
+  return { id: OPENROUTER_FALLBACK_MODEL, name: "Google · Gemma 4 31B (free reasoning)",
+    desc: "Preferred free reasoning backup when Groq cannot answer. Provider data policies apply.",
+    context: 262144, featured: true, primary: PRIMARY_PROVIDER === "openrouter", fallbackOnly: PRIMARY_PROVIDER !== "openrouter", provider: "openrouter", reasoning: true };
 }
 
 // ---- loads the Catholic/Augustine persona once at boot ----
@@ -152,11 +152,12 @@ function groqModelOption() {
   return {
     id: GROQ_OPTION_ID,
     name: `Groq · ${label}`,
-    desc: "Primary provider. OpenRouter is used automatically if Groq cannot answer.",
+    desc: "Default reasoning model. Gemma 4 31B Free is used automatically if Groq cannot answer.",
     context: 131072,
     featured: true,
     primary: true,
     provider: "groq",
+    reasoning: true,
   };
 }
 
@@ -171,7 +172,9 @@ async function requestGroq(payload, timeoutMs = GROQ_TIMEOUT_MS) {
     body: JSON.stringify({
       ...compatiblePayload,
       model: GROQ_MODEL_ID,
-      max_completion_tokens: max_tokens,
+      max_completion_tokens: Math.max(max_tokens || 0, 4096),
+      // https://console.groq.com/docs/reasoning#options-for-reasoning-effort-gpt-oss
+      reasoning_effort: payload.reasoning_effort || "medium",
       include_reasoning: false,
     }),
   }, timeoutMs);
@@ -179,10 +182,11 @@ async function requestGroq(payload, timeoutMs = GROQ_TIMEOUT_MS) {
 
 async function requestBedrock(payload, timeoutMs = BEDROCK_TIMEOUT_MS) {
   if (!BEDROCK_KEY) return null;
+  const { reasoning_effort, ...bedrockPayload } = payload;
   return fetchWithTimeout(BEDROCK_CHAT_URL, {
     method: "POST",
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${BEDROCK_KEY}` },
-    body: JSON.stringify({ ...payload, model: BEDROCK_MODEL_ID }),
+    body: JSON.stringify({ ...bedrockPayload, model: BEDROCK_MODEL_ID }),
   }, timeoutMs);
 }
 
@@ -275,19 +279,20 @@ let modelsCache = { at: 0, data: null };
 // following, and (as far as free tiers allow) faithful Catholic tone. Sorted first in
 // the picker so the best default isn't buried among dozens of free options.
 const CURATED = [
-  OPENROUTER_PRIMARY_MODEL,
-  "thinkingmachines/inkling-small:free",
-  "nvidia/nemotron-3-super-120b-a12b:free",
+  OPENROUTER_FALLBACK_MODEL,
   "google/gemma-4-26b-a4b-it:free",
-  "google/gemma-4-31b-it:free",
+  "nvidia/nemotron-3.5-super-vl:free",
   "nvidia/nemotron-3-ultra-550b-a55b:free",
 ];
+// Saved older conversations may still nominate a retired free route. They now
+// resolve to the configured primary without deleting history or preferences.
+const RETIRED_MODEL_IDS = new Set(["liquid/lfm-2.5-2.6b:free", "thinkingmachines/inkling-small:free", "nvidia/nemotron-3-super-120b-a12b:free"]);
 const CURATED_ORDER = new Map(CURATED.map((id, i) => [id, i]));
 
 async function getFreeModels() {
   if (modelsCache.data && Date.now() - modelsCache.at < MODELS_CACHE_MS) return modelsCache.data;
   const list = KEY ? [openrouterModelOption()] : [];
-  if (GROQ_KEY) list.push({ ...groqModelOption(), primary: PRIMARY_PROVIDER === "groq", fallbackOnly: PRIMARY_PROVIDER !== "groq", desc: "Configured reasoning fallback when OpenRouter is unavailable." });
+  if (GROQ_KEY) list.push({ ...groqModelOption(), primary: PRIMARY_PROVIDER === "groq", fallbackOnly: PRIMARY_PROVIDER !== "groq" });
   else if (BEDROCK_KEY) list.push({ ...bedrockModelOption(), primary: PRIMARY_PROVIDER === "bedrock", fallbackOnly: PRIMARY_PROVIDER !== "bedrock" });
   if (KEY) {
     try {
@@ -295,7 +300,7 @@ async function getFreeModels() {
       if (!res.ok) throw new Error(`OpenRouter models ${res.status}`);
       const json = await res.json();
       const backups = (json.data || [])
-        .filter((m) => typeof m.id === "string" && m.id !== OPENROUTER_PRIMARY_MODEL && CURATED.includes(m.id) && m.pricing && m.pricing.prompt === "0" && m.pricing.completion === "0")
+        .filter((m) => typeof m.id === "string" && m.id !== OPENROUTER_FALLBACK_MODEL && CURATED.includes(m.id) && m.pricing && m.pricing.prompt === "0" && m.pricing.completion === "0")
         .map((m) => ({
           id: m.id,
           name: prettyName(m.id),
@@ -349,7 +354,10 @@ function friendlyError(status) {
 }
 
 async function handleChat(req, res, body) {
-  const { model, messages, reasoning, stream, pastedAiSignal } = body;
+  const { model: requestedModel, messages, reasoning, stream, pastedAiSignal } = body;
+  const model = RETIRED_MODEL_IDS.has(requestedModel)
+    ? (PRIMARY_PROVIDER === "groq" ? GROQ_OPTION_ID : PRIMARY_PROVIDER === "bedrock" ? BEDROCK_OPTION_ID : OPENROUTER_FALLBACK_MODEL)
+    : requestedModel;
   if (!model) return sendJson(res, 400, { error: "Missing 'model'." });
   // Requests may select the configured primary or nominate a curated OpenRouter
   // backup. Never accept a caller-supplied provider model ID.
@@ -412,6 +420,7 @@ async function handleChat(req, res, body) {
     messages: [sysAugmented, ...history],
     max_tokens: maxTokens,
     temperature,
+    reasoning_effort: reasoning === "quick" ? "low" : reasoning === "contemplative" ? "high" : "medium",
   };
 
   let lastErr = { status: 503, error: "Neither Groq, Amazon Bedrock, nor OpenRouter is available right now. Please try again shortly.", detail: "" };
@@ -552,7 +561,7 @@ async function handleChat(req, res, body) {
   }
 
   if (provider === "openrouter") {
-  // Start with the selected free model (the default is Liquid), then backups.
+  // Start with the preferred free backup (Gemma 4 31B by default).
   const preferredBackup = CURATED.includes(model) ? model : CURATED[0];
   const ordered = [preferredBackup, ...CURATED.filter((candidate) => candidate !== preferredBackup)];
   for (const cand of ordered) {
@@ -1225,7 +1234,7 @@ async function getSaintSummary(name, fullStory) {
   return (await getSaintProfile(name, fullStory))?.bio || null;
 }
 async function generateSaintText(sys, userText, maxTokens, maxChars, acceptOutput = null, metadata = {}) {
-  const payload = { max_tokens: maxTokens, temperature: 0.35, stream: false,
+  const payload = { max_tokens: maxTokens, temperature: 0.35, stream: false, reasoning_effort: "high",
     messages: [{ role: "system", content: sys }, { role: "user", content: userText }],
     ...(metadata.json ? { response_format: { type: "json_object" } } : {}),
   };
@@ -1260,7 +1269,9 @@ async function generateSaintText(sys, userText, maxTokens, maxChars, acceptOutpu
       }
     } else {
       try {
-        const res = provider === "groq" ? await requestGroq(payload, 30000) : await requestBedrock(payload, 30000);
+        // Leave room for the source biography inside Groq's free-plan token
+        // allowance. This budget includes private reasoning and the final JSON.
+        const res = provider === "groq" ? await requestGroq({ ...payload, max_tokens: 4096 }, 30000) : await requestBedrock(payload, 30000);
         const text = await readAcceptedText(res, provider === "groq" ? GROQ_MODEL_ID : BEDROCK_MODEL_ID, provider);
         if (text) return text;
       } catch (_) { /* retain honest source-based content when providers fail */ }
@@ -1302,8 +1313,8 @@ const server = http.createServer(async (req, res) => {
     if (req.method === "GET" && url === "/api/healthz") return sendJson(res, 200, {
       ok: true,
       primaryProvider: PRIMARY_PROVIDER,
-      primaryModel: PRIMARY_PROVIDER === "openrouter" ? OPENROUTER_PRIMARY_MODEL : PRIMARY_PROVIDER === "groq" ? GROQ_MODEL_ID : PRIMARY_PROVIDER === "bedrock" ? BEDROCK_MODEL_ID : null,
-      saintPrimaryModel: PRIMARY_PROVIDER === "openrouter" ? OPENROUTER_PRIMARY_MODEL : PRIMARY_PROVIDER === "groq" ? GROQ_MODEL_ID : BEDROCK_KEY ? BEDROCK_MODEL_ID : null,
+      primaryModel: PRIMARY_PROVIDER === "openrouter" ? OPENROUTER_FALLBACK_MODEL : PRIMARY_PROVIDER === "groq" ? GROQ_MODEL_ID : PRIMARY_PROVIDER === "bedrock" ? BEDROCK_MODEL_ID : null,
+      saintPrimaryModel: PRIMARY_PROVIDER === "openrouter" ? OPENROUTER_FALLBACK_MODEL : PRIMARY_PROVIDER === "groq" ? GROQ_MODEL_ID : BEDROCK_KEY ? BEDROCK_MODEL_ID : null,
       reasoningEnabled: true,
       reasoningExposed: false,
       saintContentVersion: "detailed-v2",

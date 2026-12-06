@@ -1,9 +1,9 @@
 # Saint Augustine AI backend
 
-Zero-dependency Node.js service with OpenRouter free reasoning as the default.
-Chat and the daily saint feature both start with `liquid/lfm-2.5-2.6b:free`,
-then try stronger free reasoning backups and configured Groq. Legacy Bedrock
-remains available without Groq. Credentials and reasoning traces stay server-side.
+Zero-dependency Node.js service with Groq `openai/gpt-oss-120b` reasoning as
+the default for chat and the daily saint feature. If Groq cannot answer,
+OpenRouter starts with `google/gemma-4-31b-it:free`. Legacy Bedrock remains
+available without Groq. Credentials and reasoning traces stay server-side.
 
 The biography targets 240–320 words; the Augustine connection targets 90–140.
 Both are generated together from the complete biography and a reviewed passage
@@ -12,10 +12,11 @@ Concurrent requests share the same generation. Short sources are not padded.
 Responses expose `summaryModel`, `summaryProvider`, `summarySource`, and reviewed
 `connectionReferences`; source fallbacks never claim to be AI-generated.
 
-Liquid's free endpoint may retain prompts/outputs for training, as stated on its
-[OpenRouter model card](https://openrouter.ai/liquid/lfm-2.5-2.6b:free). Do not send
-sensitive information. It is a small model with limited knowledge-heavy ability;
-daily content is grounded in supplied sources, not unsupported recollection.
+Groq reasoning effort follows the answer mode: Quick uses low, Thoughtful medium,
+and Contemplative high. Daily saint generation uses high effort and a 4,096-token
+Groq completion budget for thinking and answer text; free OpenRouter backups use
+8,192 tokens. Invalid or truncated content proceeds to a validated fallback.
+Daily content is grounded in supplied biographies and reviewed Augustine passages.
 
 ## Run
 
@@ -31,8 +32,7 @@ npm test
 | Variable | Default | Purpose |
 | --- | --- | --- |
 | `PORT` | `3000` | HTTP listen port. |
-| `PRIMARY_PROVIDER` | `openrouter` | Default provider when configured. `groq` and `bedrock` are explicit legacy overrides. |
-| `GROQ_API_KEY` | — | Server-side key for the configured Groq fallback. |
+| `GROQ_API_KEY` | — | Server-side key for the primary Groq provider. |
 | `GROQ_MODEL_ID` | `openai/gpt-oss-120b` | Groq model ID. |
 | `GROQ_BASE_URL` | `https://api.groq.com/openai/v1` | Optional Groq-compatible API base URL. The server appends `/chat/completions`. |
 | `GROQ_TIMEOUT_MS` | `20000` | Max time waiting for Groq response headers before trying OpenRouter. |
@@ -43,12 +43,15 @@ npm test
 | `BEDROCK_BASE_URL` | `https://bedrock-mantle.<region>.api.aws/v1` | Optional Bedrock API base URL override. Nemotron 3 Super serves Chat Completions on Bedrock Mantle. The server appends `/chat/completions`. |
 | `BEDROCK_TIMEOUT_MS` | `20000` | Max time waiting for Bedrock response headers before trying OpenRouter. |
 | `BEDROCK_STREAM_START_TIMEOUT_MS` | `7000` | Max time waiting for the first Bedrock stream bytes before trying OpenRouter. |
-| `OPENROUTER_API_KEY` | — | Server-side key for the default free reasoning model and free model fallbacks. |
+| `OPENROUTER_API_KEY` | — | Server-side key for free model fallbacks. |
 | `OPENROUTER_BASE_URL` | `https://openrouter.ai/api/v1` | Optional OpenRouter URL override, used by the self-contained backend checks. |
 | `SYSPROMPT_CACHE_MS` | `120000` | Cache duration for the model picker list. |
 
 Never commit provider keys or put them in frontend configuration. Groq's free
 plan has provider-set quotas; all app users share the backend key's quota.
+Provider priority is release policy: Groq, then OpenRouter, then legacy Bedrock
+when eligible. The old `PRIMARY_PROVIDER` environment variable is superseded and
+ignored, including an older `openrouter` value still present on Render.
 
 ## Routes
 
@@ -67,13 +70,16 @@ plan has provider-set quotas; all app users share the backend key's quota.
 1. The browser can choose the configured primary or nominate a preferred
    OpenRouter backup. The server accepts only these known IDs; callers cannot
    use this public endpoint to proxy arbitrary paid models.
-2. OpenRouter starts with Liquid, or the explicitly selected curated free model.
+2. Groq GPT-OSS 120B answers first whenever Groq is configured. Reasoning effort
+   is explicit and `include_reasoning: false` keeps private reasoning off the wire.
+3. OpenRouter starts with Gemma 4 31B Free or the nominated curated backup.
    Reasoning is enabled internally and excluded from the response. Routes have
    a zero input/output price ceiling and prefer higher throughput.
-3. If the free models cannot answer, the configured Groq service is a fallback.
-   Chat and the daily saint feature use the same provider order and primary model.
-4. Without OpenRouter, Groq is used when available, otherwise legacy Bedrock.
-   `PRIMARY_PROVIDER=groq` or `bedrock` explicitly opts into the earlier ordering.
+4. Chat and daily saint generation share this order. The daily JSON feature tries
+   Gemma 4 31B, Gemma 4 26B, and Nemotron 3.5 Super VL as its free backups. Nemotron
+   3 Ultra remains a chat backup because its route lacks enforced JSON output.
+   Saved requests naming retired Liquid, Inkling, or Nemotron 3 Super IDs resolve
+   to the current primary without clearing local history or preferences.
 
 The OpenRouter model list is cached and used for backup choices. If OpenRouter
 is temporarily unable to list models while Groq or Bedrock is configured,
@@ -82,9 +88,13 @@ is temporarily unable to list models while Groq or Bedrock is configured,
 ## Data and credentials
 
 Conversation history is stored in the browser. A message sent for a reply is
-transmitted from the browser through this backend to OpenRouter by default.
-Other free OpenRouter routes and the configured Groq or legacy Bedrock service
-can answer if the preferred route fails. Liquid's free provider may retain
-prompts and outputs and use them for training. Each provider has its own data policies, so avoid
+transmitted from the browser through this backend to Groq by default. Free
+OpenRouter routes may receive the message if Groq cannot answer; legacy Bedrock
+is available only without Groq. Each provider has its own data policies, so avoid
 sending sensitive information. API keys remain in Render environment variables
 and are not returned from health routes.
+
+The Expo app's launch screen loads `https://staugustineai.vercel.app/`, which uses
+this same backend. Reloading that screen picks up the deployed default without a
+native rebuild. The separate native chat screen also takes its default from
+`/api/models`; the configured primary is always first in that response.

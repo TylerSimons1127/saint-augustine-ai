@@ -1,4 +1,39 @@
-# Default free reasoning model — 18 October 2026
+# Default free reasoning model — 6 December 2026
+
+Current default: Groq `openai/gpt-oss-120b`, for chat and daily saint content.
+Preferred free backup: OpenRouter `google/gemma-4-31b-it:free`.
+
+Groq's official model page lists reasoning, JSON object/schema output, and about
+500 tokens/second. Its published free-plan limits list 30 requests/minute,
+1,000 requests/day, 8,000 tokens/minute, and 200,000 tokens/day; any one can bind
+first, and the app shares the backend account's quota. These published figures
+are not a guarantee of app latency or the account's current remaining quota.
+
+Quick/Thoughtful/Contemplative use low/medium/high reasoning effort. Daily saint
+generation uses high effort with a 4,096-token Groq completion budget, JSON output,
+validation, reviewed sources, and date/source caching. Free OpenRouter backups
+use an 8,192-token budget. `include_reasoning: false` keeps thinking private. OpenRouter
+backups also enable reasoning and exclude its trace, with a zero price ceiling.
+
+The old Liquid route, Inkling Small, and Nemotron 3 Super were absent from the
+current free catalog. Their saved IDs resolve to the current primary. Gemma 4
+26B and Nemotron 3.5 Super VL are further JSON-capable free backups. Nemotron 3
+Ultra remains available for chat, with no claim that it supports enforced JSON.
+
+Provider priority is explicit release policy. The old `PRIMARY_PROVIDER` variable
+is superseded, so an old Render `openrouter` value cannot defeat the new default.
+No keys or authentication changes are needed. The live web app and Expo wrapper
+share this backend, and native chat obtains the default from `/api/models`.
+
+Sources checked for this update:
+
+- https://console.groq.com/docs/model/openai/gpt-oss-120b
+- https://console.groq.com/docs/reasoning
+- https://console.groq.com/docs/rate-limits
+- https://openrouter.ai/api/v1/models
+- https://openrouter.ai/google/gemma-4-31b-it:free
+
+## Superseded decision — 18 October 2026
 
 Default: `liquid/lfm-2.5-2.6b:free` through OpenRouter, for chat and daily saint content.
 

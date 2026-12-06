@@ -9,8 +9,6 @@ services:
     buildCommand: "npm install"
     startCommand: "npm start"
     envVars:
-      - key: PRIMARY_PROVIDER
-        value: openrouter
       - key: GROQ_API_KEY
         sync: false
       - key: AWS_BEARER_TOKEN_BEDROCK
