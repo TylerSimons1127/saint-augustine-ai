@@ -647,7 +647,9 @@ async function handleChat(req, res, body) {
  */
 async function proxyStream(upstream, res, expectClose = null) {
   let sawContent = false;
-  let contentAcc = "";              // v4.2: full visible answer, for completeness heuristics
+  let sawDone = false;
+  let finishReasonSeen = null;
+  let readFailed = false;
   const decoder = new TextDecoder();
   let lineBuf = "";
 
@@ -687,52 +689,45 @@ async function proxyStream(upstream, res, expectClose = null) {
         lineBuf = lineBuf.slice(nl + 1);
         if (!line.startsWith("data:")) continue;
         const data = line.slice(5).trim();
-        if (data === "[DONE]") { flush({}); continue; }
+        if (data === "[DONE]") { sawDone = true; flush({}); continue; }
         let j;
         try { j = JSON.parse(data); } catch (_) { continue; }
         const choice0 = j.choices?.[0];
         const delta = choice0?.delta;
         // v4.1: remember WHY the model stopped (length = hit max_tokens)
         const finishReason = choice0?.finish_reason || null;
+        if (finishReason) finishReasonSeen = finishReason;
         if (!delta && !finishReason) continue;
         const tok = delta?.content ?? "";
         if (tok) {
           // The real answer only: strip any planning/outline that some reasoning
           // models write into `content` before the actual reply begins.
           for (const part of answerGate(tok)) {
-            if (part) { sawContent = true; contentAcc += part; flush({ text: part }); }
+            if (part) { sawContent = true; flush({ text: part }); }
           }
         }
         if (finishReason === "length") flush({ truncated: true });   // hit max_tokens
       }
     }
   } catch (_) {
-    // read aborted (watchdog fired, or upstream died) — fall through to close
+    readFailed = true;
   } finally {
     clearTimeout(watchdog);
   }
 
   lineBuf = "";
   // Flush any buffered final line from the answer gate (incomplete tail).
-  // v4.2.1: also accumulate into contentAcc — the TLDR close lives in this
-  // tail (streams end without a trailing newline); missing it made every
-  // complete contemplative answer false-positive as truncated.
-  for (const part of answerGate.final()) if (part) { sawContent = true; contentAcc += part; flush({ text: part }); }
+  for (const part of answerGate.final()) if (part) { sawContent = true; flush({ text: part }); }
   // If the model produced no answer, leave the reasoning channel private and
   // show a short recovery message instead of an empty response.
   if (!sawContent) {
     flush({ text: "*I couldn’t form a reply this time. Please try again.*" });
   }
   if (stalled) flush({ stalled: true });       // tell the browser: upstream died mid-answer
-  // v4.2 — the SILENT cutoff detector. Free-tier models sometimes stop
-  // generating mid-answer and close the stream "normally": no stall, no
-  // finish_reason, clean [DONE] — a half answer indistinguishable from a
-  // complete one at the transport layer. But contemplative mode MANDATES a
-  // "TLDR:" close in the system prompt. A finished contemplative answer
-  // contains one; a severed one does not. That missing close is our signal.
-  if (expectClose === "contemplative" && sawContent && !/tldr/i.test(contentAcc)) {
-    flush({ truncated: true });
-  }
+  // Completion is determined by the provider's protocol, not the wording of
+  // the answer. A normal short reply need not contain a particular phrase.
+  if (!stalled && sawContent && (readFailed || (!sawDone && !finishReasonSeen)))
+    flush({ stalled: true });
   flush({});                                   // event: done
   res.end();
 }
@@ -1368,3 +1363,4 @@ server.listen(PORT, () => console.log(`SaintAugustineAI backend on :${PORT}`));
 if (typeof module !== "undefined" && module.exports) {
   module.exports = { fetchWithTimeout, proxyStream, getFreeModels, getReadings, getSaint, getSaintConn, getSaintSummary, generateSaintText, compactSaintSummary, buildSaintConnectionFallback, isSaintConnectionOutput, sanitize };
 }
+
