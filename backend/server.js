@@ -374,8 +374,8 @@ async function handleChat(req, res, body) {
 
   const mode = ["quick", "thoughtful", "contemplative"].includes(reasoning) ? reasoning : "thoughtful";
   const modeSettings = {
-    quick: [1024, "Answer directly in a few sentences. Keep the same personal voice, even in a greeting."],
-    thoughtful: [2304, "Answer directly, then develop one useful distinction or example when it fits."],
+    quick: [1024, "Answer in one short paragraph, at most three sentences or about 80 words. Keep the same personal voice."],
+    thoughtful: [2304, "Answer directly, then develop one useful distinction or example when it fits, usually in two to four short paragraphs."],
     contemplative: [4608, "Give the question room. Develop relevant connections and finish the thought naturally."],
   };
   const [maxTokens, guidance] = modeSettings[mode];
