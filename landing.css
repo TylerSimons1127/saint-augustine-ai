@@ -18,15 +18,15 @@
   box-sizing: border-box;
 }
 :root {
-  --gold: #e8c689;
+  --gold: #855421;
   --paper: #f6f0e5;
-  --black: #090d0e;
+  --ink: #292119;
   --pad: max(7vw, (100vw - 1550px)/2);
 }
 body {
   margin: 0;
-  background: var(--black);
-  color: var(--paper);
+  background: #fffbf4;
+  color: var(--ink);
   font:
     normal clamp(16px, 1.15vw, 21px)/1.7 body,
     sans-serif;
@@ -137,7 +137,7 @@ footer {
   isolation: isolate;
   overflow: hidden;
   padding-block: 135px 114px;
-  background: #080d0f;
+  background: #fcf7ed;
 }
 .scene {
   position: absolute;
@@ -161,28 +161,12 @@ footer {
   pointer-events: none;
   z-index: -3;
 }
-.hero:before {
-  background:
-    linear-gradient(
-      90deg,
-      #080d0f 3%,
-      #080d0ff5 26%,
-      #080d0faa 40%,
-      transparent 63%
-    ),
-    linear-gradient(
-      #070a0ce6,
-      transparent 32%,
-      transparent 67%,
-      #080c0ee6 96%,
-      var(--black)
-    );
-}
+
 .hero:after {
   background: url(assets/landing/vault.webp) center/cover;
   mask-image: linear-gradient(115deg, #000, transparent 48%);
   opacity: 0.075;
-  mix-blend-mode: screen;
+  mix-blend-mode: multiply;
 }
 .halo {
   position: absolute;
@@ -230,7 +214,7 @@ header,
 header {
   top: 0;
   height: clamp(90px, 7.4vw, 140px);
-  border-bottom: 1px solid #eee0ba28;
+  border-bottom: 1px solid #8a623b40;
 }
 .brand {
   font-size: clamp(24px, 1.9vw, 38px);
@@ -316,7 +300,7 @@ h1 > * {
   width: fit-content;
 }
 .lead p {
-  color: #e1ded7;
+  color: #534637;
   max-width: 26em;
   font-size: clamp(17px, 1.3vw, 29px);
 }
@@ -356,7 +340,7 @@ h1 > * {
 }
 .edge .label {
   font-size: 10px;
-  color: #dfd7c8;
+  color: #604b35;
   gap: 18px;
 }
 .edge i {
@@ -373,7 +357,7 @@ h1 > * {
 }
 #confessions {
   text-align: center;
-  background: radial-gradient(ellipse, #392a1d66, transparent 68%);
+  background: radial-gradient(ellipse, #e4bc7538, transparent 68%);
   padding-block: 14vw;
 }
 .orn {
@@ -410,7 +394,7 @@ blockquote {
   max-width: 38em;
 }
 .bio {
-  background: #151816;
+  background: #f5ecdc;
 }
 .bio figure {
   max-width: 490px;
@@ -432,7 +416,7 @@ figcaption {
   display: inline-block;
 }
 #experience {
-  background: linear-gradient(#151816, #32291e);
+  background: linear-gradient(#f5ecdc, #fffaf1);
 }
 .tour {
   position: relative;
@@ -499,6 +483,8 @@ select {
   margin: 14px 0 28px;
 }
 .day {
+  color: var(--paper);
+  --gold: #f1d59e;
   background:
     linear-gradient(#201e22cc, #121520fa),
     url(assets/landing/vault.webp) center/cover;
@@ -667,16 +653,7 @@ footer small {
       transparent 53%
     );
   }
-  .hero:before {
-    background:
-      linear-gradient(
-        #080d0f 30px,
-        transparent 150px,
-        transparent 54vw,
-        #080d0f 99vw
-      ),
-      linear-gradient(90deg, #080d0f8a, transparent 55%);
-  }
+
   .halo i {
     font-size: 16px;
   }
@@ -774,7 +751,7 @@ footer small {
     display: flex;
     min-height: 60vh;
     width: 34%;
-    opacity: 0.6;
+    opacity: 0.83;
     transition: opacity 0.6s;
   }
   .active .tour article.selected {
@@ -884,7 +861,7 @@ footer small {
     );
   }
   .active blockquote {
-    color: color-mix(in srgb, #bd9977, var(--paper) calc(100% * var(--lit, 1)));
+    color: color-mix(in srgb, #86623e, var(--ink) calc(100% * var(--lit, 1)));
   }
   .active .bio figure {
     transform: translateY(var(--drift, 0));
@@ -978,7 +955,7 @@ body:not(.active) * {
     transform: none;
     right: 0;
     top: 100%;
-    background: #111618;
+    background: #fffaf1;
     padding: 16px 24px;
     gap: 0;
     box-shadow: 0 16px 24px #0004;
@@ -1121,21 +1098,13 @@ body:not(.active) * {
     line-height: 1.5;
   }
   .lead .label {
-    text-shadow: 0 1px 4px #000;
+    text-shadow: none;
   }
   .actions {
     margin-top: 18px;
   }
   h1 {
     margin: 0.23em auto 0.3em;
-  }
-  .hero:before {
-    background: linear-gradient(
-      #080d0f,
-      transparent 100px,
-      transparent 43vw,
-      #080d0f 83vw
-    );
   }
 }
 @media (max-width: 430px) and (max-height: 500px) {
@@ -1151,5 +1120,96 @@ body:not(.active) * {
       #000 56%,
       transparent 85%
     );
+  }
+}
+.skip {
+  color: white;
+}
+.hero:before {
+  background: radial-gradient(ellipse at 75% 45%, #dfb76840, transparent 53%);
+}
+.hero .scene {
+  width: min(41vw, 62svh);
+  height: min(70svh, 49vw);
+  left: 74%;
+  top: 51%;
+  translate: -50% -50%;
+  mask-image: none;
+  overflow: hidden;
+  border-radius: 50% 50% 4px 4px / 41% 41% 4px 4px;
+  outline: 1px solid #b78c4d;
+  outline-offset: 9px;
+  box-shadow: 0 18px 60px #69420d26;
+  transform: translateY(calc(var(--shift, 0px) * 0.22));
+}
+.hero .scene img {
+  position: absolute;
+  width: 130%;
+  max-width: none;
+  left: -29%;
+  top: -10px;
+  mask-image: none;
+  transform: translateY(calc(var(--shift, 0px) * 0.1));
+}
+.halo {
+  left: 46%;
+  top: -10px;
+  margin-top: 35%;
+  width: 42%;
+}
+#motion,
+.open {
+  color: var(--ink);
+  border-color: #a98857;
+  background: #fffaf1;
+}
+.cta {
+  background: #38291b;
+  color: #fff8e9;
+}
+.day {
+  color: #fffaf1;
+  --gold: #ffe1ad;
+}
+.active .dust i {
+  background: #b68639;
+}
+@media (min-width: 701px) and (max-aspect-ratio: 1/1) {
+  .hero .scene {
+    height: 60vw;
+  }
+}
+@media (max-width: 700px) {
+  .hero .scene {
+    top: 92px;
+    left: 50%;
+    translate: -50% 0;
+    width: min(84vw, 440px);
+    height: min(58vw, 340px);
+    border-radius: 50% 50% 2px 2px / 72% 72% 2px 2px;
+    outline-offset: 5px;
+  }
+  .hero .scene img {
+    width: 102%;
+    left: -2%;
+    top: -14%;
+  }
+  .halo {
+    top: 0;
+    margin-top: 19%;
+    left: 57%;
+    width: 30%;
+  }
+  .hero {
+    padding-top: min(64vw + 96px, 470px);
+  }
+}
+@media (max-width: 430px) and (max-height: 750px) {
+  .hero .scene {
+    height: clamp(118px, 23svh, 170px);
+    width: min(82vw, 46svh);
+  }
+  .hero {
+    padding-top: max(237px, 23svh + 116px);
   }
 }
