@@ -715,7 +715,7 @@ async function proxyStream(upstream, res, options = {}) {
   } else if (!finished) {
     flush({ stalled: true });
   }
-  flush(options.mobile ? { done: true } : {});
+  flush(options.mobile ? { done: true, outcome: complete ? "completed" : truncated ? "length" : "interrupted" } : {});
   res.end();
   return complete;
 }
