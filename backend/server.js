@@ -343,7 +343,7 @@ async function getMobileModels() {
       const allowed = [["nvidia/nemotron-3-ultra-550b-a55b:free", "Nemotron 3 Ultra 550B"], ["meta/muse-ember-1.1:free", "Muse Ember 1.1"]];
       for (const [id, name] of allowed) {
         const entry = (catalog.data || []).find(m => m.id === id && m.pricing?.prompt === "0" && m.pricing?.completion === "0");
-        if (entry) models.push({ id, name, provider: "openrouter", efforts: Array.isArray(entry.reasoning?.supported_efforts) ? [...entry.reasoning.supported_efforts].reverse() : [], defaultEffort: entry.reasoning?.default_effort });
+        if (entry) models.push({ id, name, provider: "openrouter", efforts: Array.isArray(entry.reasoning?.supported_efforts) ? [...entry.reasoning.supported_efforts].reverse() : [], defaultEffort: id === "meta/muse-ember-1.1:free" && entry.reasoning?.supported_efforts?.includes("medium") ? "medium" : entry.reasoning?.default_effort });
       }
     } catch (_) { if (!models.length) throw Error("Model discovery failed"); }
   }
