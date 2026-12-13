@@ -12,7 +12,7 @@ const stub = http.createServer(async (req, res) => {
   let data = ""; for await (const chunk of req) data += chunk; providerCalls.push({ url: req.url, body: JSON.parse(data) });
   if (failRequested) return res.writeHead(429, { "content-type": "application/json" }).end(JSON.stringify({ error: { message: "busy" } }));
   res.writeHead(200, { "content-type": "text/event-stream" });
-  res.end('data: {"choices":[{"delta":{"content":"Hello."},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n');
+  res.end('data: {"choices":[{"delta":{"content":"Peace be with you, friend. Grace is a gift from God."},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n');
 });
 (async () => {
   await new Promise((r) => stub.listen(0, "127.0.0.1", r));
@@ -24,8 +24,8 @@ const stub = http.createServer(async (req, res) => {
   assert.deepEqual(list.models.map((m) => m.id), ["groq-primary", ultra, muse]);
   assert.deepEqual(list.models[1].efforts, ["none", "medium", "high"]);
   for (const [id, effort] of [["groq-primary", "low"], [ultra, "medium"], [muse, "max"]]) {
-    const response = await fetch(base + "/api/mobile/chat", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ model: id, effort, reasoning: "quick", messages: [{ role: "user", content: "Hello" }] }) });
-    assert.equal(response.status, 200); await response.text(); const sent = providerCalls.at(-1);
+    const response = await fetch(base + "/api/mobile/chat", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ model: id, effort, reasoning: "quick", completionEvents: true, messages: [{ role: "user", content: "Hello" }] }) });
+    assert.equal(response.status, 200); const stream = await response.text(); assert.match(stream, /"outcome":"completed"/); const sent = providerCalls.at(-1);
     assert.equal(sent.body.model, id === "groq-primary" ? "openai/gpt-oss-120b" : id);
     if (id === "groq-primary") assert.equal(sent.body.reasoning_effort, effort);
     else assert.deepEqual(sent.body.reasoning, { effort, exclude: true });
