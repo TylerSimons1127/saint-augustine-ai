@@ -330,6 +330,27 @@ async function getFreeModels() {
   modelsCache = { at: Date.now(), data: list };
   return list;
 }
+let mobileModelsCache = { at: 0, data: null };
+async function getMobileModels() {
+  if (mobileModelsCache.data && Date.now() - mobileModelsCache.at < MODELS_CACHE_MS) return mobileModelsCache.data;
+  const models = [];
+  if (GROQ_KEY && GROQ_MODEL_ID === "openai/gpt-oss-120b") models.push({ id: GROQ_OPTION_ID, name: "GPT-OSS 120B", provider: "groq", efforts: ["low", "medium", "high"], defaultEffort: "medium" });
+  if (KEY) {
+    try {
+      const response = await fetchWithTimeout(OPENROUTER + "/models", { headers: { Authorization: "Bearer " + KEY } }, 15000);
+      if (!response.ok) throw Error("Model discovery failed");
+      const catalog = await response.json();
+      const allowed = [["nvidia/nemotron-3-ultra-550b-a55b:free", "Nemotron 3 Ultra 550B"], ["meta/muse-ember-1.1:free", "Muse Ember 1.1"]];
+      for (const [id, name] of allowed) {
+        const entry = (catalog.data || []).find(m => m.id === id && m.pricing?.prompt === "0" && m.pricing?.completion === "0");
+        if (entry) models.push({ id, name, provider: "openrouter", efforts: Array.isArray(entry.reasoning?.supported_efforts) ? [...entry.reasoning.supported_efforts].reverse() : [], defaultEffort: entry.reasoning?.default_effort });
+      }
+    } catch (_) { if (!models.length) throw Error("Model discovery failed"); }
+  }
+  if (!models.length) throw Error("No model provider is configured");
+  mobileModelsCache = { at: Date.now(), data: models }; return models;
+}
+
 // "nvidia/nemotron-3-super-120b-a12b:free" -> "Nemotron 3 Super 120B a12b"
 function prettyName(id) {
   const base = id.replace(/:free$/, "");
@@ -354,14 +375,21 @@ function friendlyError(status) {
 }
 
 async function handleChat(req, res, body) {
+  if (!body || typeof body !== "object" || Array.isArray(body)) return sendJson(res, 400, { error: "Invalid request body." });
   const { model: requestedModel, messages, reasoning, stream, pastedAiSignal } = body;
+  if (body.mobileDirect === true) {
+    const offered = (await getMobileModels()).find(m => m.id === requestedModel);
+    if (!offered) return sendJson(res, 400, { error: "That model is unavailable. Choose another model." });
+    if (body.effort !== undefined && !offered.efforts.includes(body.effort)) return sendJson(res, 400, { error: "That reasoning level is not supported by this model." });
+    body.keepModel = true;
+  }
   const model = RETIRED_MODEL_IDS.has(requestedModel)
     ? (PRIMARY_PROVIDER === "groq" ? GROQ_OPTION_ID : PRIMARY_PROVIDER === "bedrock" ? BEDROCK_OPTION_ID : OPENROUTER_FALLBACK_MODEL)
     : requestedModel;
   if (!model) return sendJson(res, 400, { error: "Missing 'model'." });
   // Requests may select the configured primary or nominate a curated OpenRouter
   // backup. Never accept a caller-supplied provider model ID.
-  if (model !== GROQ_OPTION_ID && model !== BEDROCK_OPTION_ID && !CURATED.includes(model)) {
+  if (model !== GROQ_OPTION_ID && model !== BEDROCK_OPTION_ID && !CURATED.includes(model) && !(body.mobileDirect && model === "meta/muse-ember-1.1:free")) {
     recordChat(model, "err");
     recordError(400);
     return sendJson(res, 400, { error: "That model is not on the available list. Choose one of the offered models." });
@@ -396,7 +424,7 @@ async function handleChat(req, res, body) {
     messages: [sysAugmented, ...history],
     max_tokens: maxTokens,
     temperature,
-    reasoning_effort: reasoning === "quick" ? "low" : reasoning === "contemplative" ? "high" : "medium",
+    reasoning_effort: body.mobileDirect && body.effort ? body.effort : reasoning === "quick" ? "low" : reasoning === "contemplative" ? "high" : "medium",
   };
 
   let lastErr = { status: 503, error: "Neither Groq, Amazon Bedrock, nor OpenRouter is available right now. Please try again shortly.", detail: "" };
@@ -541,7 +569,7 @@ async function handleChat(req, res, body) {
 
   if (provider === "openrouter") {
   // Start with the preferred free backup (Gemma 4 31B by default).
-  const preferredBackup = CURATED.includes(model) ? model : CURATED[0];
+  const preferredBackup = body.mobileDirect ? model : CURATED.includes(model) ? model : CURATED[0];
   const ordered = body.keepModel === true ? [preferredBackup] : [preferredBackup, ...CURATED.filter((candidate) => candidate !== preferredBackup)];
   for (const cand of ordered) {
     let upstream;
@@ -553,7 +581,7 @@ async function handleChat(req, res, body) {
       upstream = await fetchWithTimeout(`${OPENROUTER}/chat/completions`, {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${KEY}` },
-        body: JSON.stringify(openrouterPayload(payloadBase, cand)),
+        body: JSON.stringify(body.mobileDirect ? { ...openrouterPayload(payloadBase, cand), reasoning: body.effort ? { effort: body.effort, exclude: true } : { exclude: true } } : openrouterPayload(payloadBase, cand)),
       }, 110000);
     } catch (e) {
       if (e.name === "AbortError") {
@@ -605,6 +633,7 @@ async function handleChat(req, res, body) {
   // Every candidate failed.
   recordChat(model, "err");
   recordError(lastErr.status);
+  if (body.mobileDirect) return sendJson(res, lastErr.status, { error: "The selected model is unavailable. Please try again or choose another model." });
   return sendJson(res, lastErr.status, { error: lastErr.error, detail: lastErr.detail });
 }
 
@@ -1277,6 +1306,10 @@ const server = http.createServer(async (req, res) => {
       groqModel: GROQ_KEY ? GROQ_MODEL_ID : null,
       bedrockModel: BEDROCK_KEY ? BEDROCK_MODEL_ID : null,
     });
+    if (req.method === "GET" && url === "/api/mobile/models") {
+      try { return sendJson(res, 200, { models: await getMobileModels() }); }
+      catch (_) { return sendJson(res, 502, { error: "Could not fetch models." }); }
+    }
     if (req.method === "GET" && url === "/api/models") {
       try { return sendJson(res, 200, { models: await getFreeModels() }); }
       catch (e) { return sendJson(res, 502, { error: "Could not fetch models." }); }
@@ -1289,14 +1322,15 @@ const server = http.createServer(async (req, res) => {
       try { return sendJson(res, 200, await getSaint()); }
       catch (e) { return sendJson(res, 502, { error: "Could not fetch today's saint." }); }
     }
-    if (req.method === "POST" && url === "/api/chat") {
+    if (req.method === "POST" && (url === "/api/chat" || url === "/api/mobile/chat")) {
       if (rateLimited(getClientIp(req))) {
         metrics.rateLimited++;
         return sendJson(res, 429, {
           error: "Too many messages in a short time. Please wait a minute before sending another.",
         });
       }
-      const body = await readBody(req);
+      let body = await readBody(req);
+      if (url === "/api/mobile/chat") body = { ...body, mobileDirect: true };
       return await handleChat(req, res, body);
     }
     if (url === "/api/feedback") {
@@ -1322,4 +1356,5 @@ server.listen(PORT, () => console.log(`SaintAugustineAI backend on :${PORT}`));
 if (typeof module !== "undefined" && module.exports) {
   module.exports = { fetchWithTimeout, proxyStream, getFreeModels, getReadings, getSaint, getSaintConn, getSaintSummary, generateSaintText, compactSaintSummary, buildSaintConnectionFallback, isSaintConnectionOutput, sanitize };
 }
+
 
